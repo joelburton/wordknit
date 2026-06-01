@@ -19,7 +19,55 @@ export interface Migration {
   up: (db: DatabaseSync) => void;
 }
 
-export const migrations: Migration[] = [];
+export const migrations: Migration[] = [
+  {
+    // Puzzles are CLI-imported from connections.json (NYT archive). One
+    // row per date; `nyt_id` is the original incrementing id in that
+    // file, kept for forensic interest only. `groups` is the JSON answer
+    // key — never shipped to a client; boards copy it at stamp time and
+    // the server uses it to validate guesses. `content_hash` dedups
+    // re-imports across renamed slugs.
+    //
+    // Boards are self-contained playthroughs. `puzzle_id` is informational
+    // (matches the crossplay convention) — not an FK, nullable, may
+    // dangle if a puzzle row is later deleted. `tile_order` is the
+    // shuffled-once 16-element display order. `groups` is a copy of the
+    // puzzle's answer key, so deleting the puzzle leaves the board
+    // playable. `snapshot` is the live JSON state (found groups,
+    // guesses, mistakes, scratchpad). `status` is denormalized for the
+    // home-page list query so it doesn't have to peek into the snapshot
+    // blob.
+    version: 1,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE puzzles (
+          id            INTEGER PRIMARY KEY AUTOINCREMENT,
+          nyt_id        INTEGER NOT NULL UNIQUE,
+          date          TEXT    NOT NULL UNIQUE,
+          groups        TEXT    NOT NULL,
+          content_hash  TEXT    NOT NULL UNIQUE,
+          created_at    TEXT    NOT NULL
+        );
+
+        CREATE TABLE boards (
+          id            TEXT    PRIMARY KEY,
+          puzzle_id     INTEGER,
+          puzzle_date   TEXT,
+          groups        TEXT    NOT NULL,
+          tile_order    TEXT    NOT NULL,
+          snapshot      TEXT    NOT NULL,
+          chat          TEXT    NOT NULL DEFAULT '[]',
+          status        TEXT    NOT NULL DEFAULT 'in_progress',
+          created_at    TEXT    NOT NULL,
+          updated_at    TEXT    NOT NULL
+        );
+
+        CREATE INDEX boards_puzzle_id  ON boards (puzzle_id);
+        CREATE INDEX boards_updated_at ON boards (updated_at DESC);
+      `);
+    },
+  },
+];
 
 export function openDb(path: string = process.env.DB_PATH ?? DEFAULT_DB_PATH): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });

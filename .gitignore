@@ -4,3 +4,6 @@ dist/
 *.log
 *.un~
 packages/server/data/
+packages/server/src/*.js
+packages/*/tsconfig.tsbuildinfo
+.claude/

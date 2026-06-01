@@ -1,0 +1,222 @@
+.page {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: 1rem 1rem 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.9rem;
+  color: #4b5563;
+}
+
+.title {
+  color: inherit;
+  text-decoration: none;
+}
+.title:hover {
+  text-decoration: underline;
+}
+
+.meta {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.statusDot {
+  background: #fef3c7;
+  color: #92400e;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+}
+
+.foundStack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.foundBand {
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  color: #1a1a1a;
+  text-align: center;
+}
+.foundTitle {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+.foundMembers {
+  margin-top: 0.15rem;
+  font-size: 0.95rem;
+}
+
+.level0 {
+  background: #f9df6d;
+}
+.level1 {
+  background: #a0c35a;
+}
+.level2 {
+  background: #b0c4ef;
+}
+.level3 {
+  background: #ba81c5;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.tile {
+  background: #efefe6;
+  border: none;
+  border-radius: 6px;
+  padding: 1.25rem 0.4rem;
+  font-size: 1rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 80ms, transform 80ms;
+  min-height: 4.5rem;
+  word-break: break-word;
+  line-height: 1.05;
+}
+.tile:hover {
+  background: #e3e3d8;
+}
+.tileSelected {
+  background: #5a594e;
+  color: white;
+}
+.tileSelected:hover {
+  background: #5a594e;
+}
+
+@keyframes shake {
+  10%, 90% { transform: translate3d(-2px, 0, 0); }
+  20%, 80% { transform: translate3d(3px, 0, 0); }
+  30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+  40%, 60% { transform: translate3d(4px, 0, 0); }
+}
+.tileShake {
+  animation: shake 380ms cubic-bezier(.36,.07,.19,.97) both;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.mistakes {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+.mistakeLabel {
+  margin-right: 0.25rem;
+}
+.mistakeDot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #5a594e;
+  transition: background 200ms;
+}
+.mistakeUsed {
+  background: #e5e7eb;
+}
+
+.buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+.buttons button {
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  border: 1px solid #5a594e;
+  background: white;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.buttons button:disabled {
+  border-color: #d1d5db;
+  color: #9ca3af;
+  cursor: default;
+}
+.submit {
+  background: #1f2937 !important;
+  color: white;
+  border-color: #1f2937 !important;
+}
+.submit:disabled {
+  background: #d1d5db !important;
+  color: #6b7280 !important;
+  border-color: #d1d5db !important;
+}
+
+.banner {
+  background: #f3f4f6;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+.err {
+  color: #b91c1c;
+  text-align: center;
+}
+
+.history {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+}
+.history h2 {
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b7280;
+  margin: 0 0 0.4rem;
+}
+.history ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.histRow {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.3rem 0.6rem;
+  border-radius: 4px;
+  background: #f3f4f6;
+}
+.histTiles {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.histOneAway {
+  background: #fef3c7;
+}
+.histWrong {
+  background: #fee2e2;
+}

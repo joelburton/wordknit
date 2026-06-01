@@ -17,6 +17,9 @@ import cookie from "@fastify/cookie";
 import staticPlugin from "@fastify/static";
 import websocket from "@fastify/websocket";
 import { getDb } from "./db.js";
+import { registerHttpRoutes } from "./http.js";
+import { BoardStore } from "./store.js";
+import { registerWsRoutes } from "./ws.js";
 
 const app = Fastify({ logger: true });
 
@@ -29,7 +32,18 @@ app.log.info(
 await app.register(cookie);
 await app.register(websocket);
 
-app.get("/api/health", async () => ({ ok: true }));
+const store = new BoardStore(db);
+registerHttpRoutes(app, { db });
+registerWsRoutes(app, { db, store });
+
+// Drain dirty cached boards on graceful shutdown.
+const onShutdown = (signal: string) => {
+  app.log.info({ signal }, "shutdown: flushing boards");
+  store.flushAll();
+  void app.close().then(() => process.exit(0));
+};
+process.on("SIGTERM", () => onShutdown("SIGTERM"));
+process.on("SIGINT", () => onShutdown("SIGINT"));
 
 const here = dirname(fileURLToPath(import.meta.url));
 const isProd = process.env.NODE_ENV === "production";

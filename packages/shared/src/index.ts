@@ -18,6 +18,9 @@ export type GuessResult = "correct" | "oneAway" | "wrong";
 export type GuessRecord = {
   tiles: string[];
   result: GuessResult;
+  /** When `correct`, the level the guess matched. Lets the client tint
+   *  the row in the guess history without re-deriving it. */
+  level?: GroupLevel;
   ts: number;
 };
 
@@ -44,3 +47,44 @@ export type PublicUser = {
   handle: string;
   isAdmin: boolean;
 };
+
+export type ChatMessage = {
+  name: string;
+  color: string;
+  text: string;
+  ts: number;
+};
+
+/** ----- WebSocket wire ------------------------------------------------ */
+
+export type Identity = { name: string; color: string };
+
+export type ClientMessage =
+  | { type: "hello"; name: string; color: string }
+  | { type: "selectionChanged"; tiles: string[] }
+  | { type: "submitGuess"; tiles: string[] }
+  | { type: "deselectAll" }
+  | { type: "chat"; text: string };
+
+export type ServerMessage =
+  | { type: "snapshot"; snapshot: Snapshot }
+  | { type: "peerSelection"; color: string; name: string; tiles: string[] }
+  | { type: "peerLeft"; color: string }
+  | {
+      type: "groupFound";
+      level: GroupLevel;
+      group: string;
+      members: string[];
+      version: number;
+      mistakes: number;
+    }
+  | {
+      type: "wrongGuess";
+      result: "oneAway" | "wrong";
+      tiles: string[];
+      version: number;
+      mistakes: number;
+    }
+  | { type: "puzzleSolved" }
+  | { type: "puzzleLost"; revealedGroups: FoundGroup[] }
+  | { type: "chatMessage"; message: ChatMessage };
