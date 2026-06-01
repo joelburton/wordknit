@@ -67,6 +67,62 @@ export const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 2: auth scaffolding. Three new tables plus boards.owner_id.
+    //
+    //   - users: accounts. handle_lower is the UNIQUE lookup column;
+    //     handle preserves case for display. password_hash is the
+    //     self-describing scrypt$N$r$p$salt$key string so we can rotate
+    //     KDF params without a migration. invite_code_used is forensic
+    //     ("delete every account from this code"). is_admin is a single
+    //     bool; admin work is raw SQL.
+    //   - invite_codes: shared-secret words an admin curates by hand.
+    //     Stored lowercased; lookup is `code = LOWER(?)`.
+    //   - sessions: cookie-keyed sessions, sliding 30-day expiry.
+    //
+    //   - boards.owner_id: every board created from here on records
+    //     its creator. SET NULL on user delete so a user leaving
+    //     doesn't cascade-kill shared boards (Phase 3 will use
+    //     boards_users for membership; in Phase 2 owner stands in
+    //     for "the only member" since sharing doesn't exist yet).
+    //     Existing anon-era boards stay NULL.
+    version: 2,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE users (
+          id                INTEGER PRIMARY KEY AUTOINCREMENT,
+          handle            TEXT NOT NULL,
+          handle_lower      TEXT NOT NULL UNIQUE,
+          password_hash     TEXT NOT NULL,
+          email             TEXT,
+          is_admin          INTEGER NOT NULL DEFAULT 0,
+          invite_code_used  TEXT,
+          prefs             TEXT,
+          created_at        TEXT NOT NULL
+        );
+
+        CREATE TABLE invite_codes (
+          code        TEXT PRIMARY KEY,
+          label       TEXT,
+          created_at  TEXT NOT NULL
+        );
+
+        CREATE TABLE sessions (
+          id            TEXT PRIMARY KEY,
+          user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at    TEXT NOT NULL,
+          last_seen_at  TEXT NOT NULL,
+          expires_at    TEXT NOT NULL
+        );
+        CREATE INDEX sessions_user_id    ON sessions (user_id);
+        CREATE INDEX sessions_expires_at ON sessions (expires_at);
+
+        ALTER TABLE boards ADD COLUMN owner_id INTEGER
+          REFERENCES users(id) ON DELETE SET NULL;
+        CREATE INDEX boards_owner_id ON boards (owner_id);
+      `);
+    },
+  },
 ];
 
 export function openDb(path: string = process.env.DB_PATH ?? DEFAULT_DB_PATH): DatabaseSync {

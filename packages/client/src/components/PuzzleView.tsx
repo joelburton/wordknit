@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { BoardState, FoundGroup, GuessRecord, Snapshot } from "@connections/shared";
-import { getBoardState, HttpError } from "../api";
-import { loadIdentity } from "../chatIdentity";
+import type { BoardState, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
+import { getBoardState, HttpError, logout } from "../api";
+import { identityForUser } from "../chatIdentity";
 import { useBoardSocket } from "../useBoardSocket";
 import styles from "./PuzzleView.module.css";
 
-type Props = { boardId: string };
+type Props = {
+  boardId: string;
+  user: PublicUser | null;
+  onLogout: () => void;
+};
 
 const LEVEL_CLASSES = [styles.level0, styles.level1, styles.level2, styles.level3];
 
-export function PuzzleView({ boardId }: Props) {
+export function PuzzleView({ boardId, user, onLogout }: Props) {
   const [state, setState] = useState<BoardState | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
@@ -18,7 +22,7 @@ export function PuzzleView({ boardId }: Props) {
   const [displayOrder, setDisplayOrder] = useState<string[] | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [shakeTiles, setShakeTiles] = useState<string[] | null>(null);
-  const identity = useMemo(() => loadIdentity(), []);
+  const identity = useMemo(() => identityForUser(user), [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,6 +164,17 @@ export function PuzzleView({ boardId }: Props) {
         </a>
         <div className={styles.meta}>
           <span>{state.meta.date ?? ""}</span>
+          {user && (
+            <button
+              className={styles.linkBtn}
+              onClick={async () => {
+                await logout();
+                onLogout();
+              }}
+            >
+              log out @{user.handle}
+            </button>
+          )}
           {status !== "open" && <span className={styles.statusDot}>{status}</span>}
         </div>
       </header>

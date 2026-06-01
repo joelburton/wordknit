@@ -16,6 +16,7 @@ import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import staticPlugin from "@fastify/static";
 import websocket from "@fastify/websocket";
+import { registerAuthMiddleware, registerAuthRoutes } from "./authRoutes.js";
 import { getDb } from "./db.js";
 import { registerHttpRoutes } from "./http.js";
 import { BoardStore } from "./store.js";
@@ -30,9 +31,13 @@ app.log.info(
 );
 
 await app.register(cookie);
+// Session middleware: resolves req.user on every request. Registered
+// before route handlers so they can read it.
+registerAuthMiddleware(app, db);
 await app.register(websocket);
 
 const store = new BoardStore(db);
+registerAuthRoutes(app, db);
 registerHttpRoutes(app, { db });
 registerWsRoutes(app, { db, store });
 

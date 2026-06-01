@@ -48,7 +48,7 @@ describe("listPuzzles + getPuzzle", () => {
 describe("createBoardFromPuzzle", () => {
   it("stamps a board with a shuffled 16-tile order", () => {
     const puzzle = getPuzzle(db, 1)!;
-    const boardId = createBoardFromPuzzle(db, puzzle, () => 0.5);
+    const boardId = createBoardFromPuzzle(db, puzzle, null, () => 0.5);
     const board = loadBoard(db, boardId)!;
     expect(board.tileOrder).toHaveLength(16);
     expect(new Set(board.tileOrder).size).toBe(16);

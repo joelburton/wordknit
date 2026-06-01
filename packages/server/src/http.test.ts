@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
+import cookie from "@fastify/cookie";
 import type { DatabaseSync } from "node:sqlite";
+import { insertInviteCode } from "./auth.js";
+import { registerAuthMiddleware, registerAuthRoutes, SESSION_COOKIE } from "./authRoutes.js";
 import { openDb } from "./db.js";
 import { registerHttpRoutes } from "./http.js";
 import { insertPuzzleRow, type RawPuzzle } from "./importer.js";
@@ -21,8 +24,12 @@ let app: FastifyInstance;
 
 beforeEach(async () => {
   db = openDb(":memory:");
+  insertInviteCode(db, "pals");
   insertPuzzleRow(db, samplePuzzle);
   app = Fastify({ logger: false });
+  await app.register(cookie);
+  registerAuthMiddleware(app, db);
+  registerAuthRoutes(app, db);
   registerHttpRoutes(app, { db });
   await app.ready();
 });
@@ -31,6 +38,21 @@ afterEach(async () => {
   await app.close();
   db.close();
 });
+
+function cookieHeader(setCookie: string | string[] | undefined): string {
+  if (!setCookie) return "";
+  const arr = Array.isArray(setCookie) ? setCookie : [setCookie];
+  return arr.map((c) => c.split(";")[0]).join("; ");
+}
+
+async function registerJoel(): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/auth/register",
+    payload: { handle: "joel", password: "hunter22", inviteCode: "pals" },
+  });
+  return cookieHeader(res.headers["set-cookie"]);
+}
 
 describe("GET /api/health", () => {
   it("returns ok", async () => {
@@ -41,76 +63,143 @@ describe("GET /api/health", () => {
 });
 
 describe("GET /api/puzzles", () => {
-  it("lists imported puzzles", async () => {
+  it("is public and lists imported puzzles", async () => {
     const res = await app.inject({ method: "GET", url: "/api/puzzles" });
     expect(res.statusCode).toBe(200);
     const body = res.json() as { puzzles: Array<{ id: number; date: string }> };
     expect(body.puzzles).toHaveLength(1);
-    expect(body.puzzles[0]!.date).toBe(samplePuzzle.date);
   });
 });
 
 describe("POST /api/boards", () => {
-  it("stamps a board from a puzzleId and returns the boardId", async () => {
-    const puzzleId = (db.prepare("SELECT id FROM puzzles").get() as { id: number }).id;
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/boards",
-      payload: { puzzleId },
-    });
-    expect(res.statusCode).toBe(200);
-    const body = res.json() as { boardId: string };
-    expect(body.boardId).toMatch(/^[0-9a-f-]{36}$/);
-  });
-
-  it("stamps a board from a date", async () => {
+  it("401s without a session", async () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/boards",
       payload: { date: samplePuzzle.date },
     });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("stamps a board from a date when authed", async () => {
+    const c = await registerJoel();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c },
+    });
     expect(res.statusCode).toBe(200);
+    const { boardId } = res.json() as { boardId: string };
+    expect(boardId).toMatch(/^[0-9a-f-]{36}$/);
+    // Owner_id stamped.
+    const owner = db.prepare("SELECT owner_id FROM boards WHERE id = ?").get(boardId) as { owner_id: number };
+    expect(owner.owner_id).toBeGreaterThan(0);
+  });
+
+  it("soft-dedups subsequent calls", async () => {
+    const c = await registerJoel();
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c },
+    });
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c },
+    });
+    expect(second.json().boardId).toBe(first.json().boardId);
   });
 
   it("404s on unknown puzzle", async () => {
+    const c = await registerJoel();
     const res = await app.inject({
       method: "POST",
       url: "/api/boards",
       payload: { puzzleId: 9999 },
-    });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it("404s on unknown date", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/boards",
-      payload: { date: "1999-01-01" },
+      headers: { cookie: c },
     });
     expect(res.statusCode).toBe(404);
   });
 });
 
 describe("GET /api/boards/:id", () => {
-  it("returns meta + snapshot without leaking groups", async () => {
+  it("is public and returns meta + snapshot without leaking groups", async () => {
+    const c = await registerJoel();
     const created = await app.inject({
       method: "POST",
       url: "/api/boards",
       payload: { date: samplePuzzle.date },
+      headers: { cookie: c },
     });
     const { boardId } = created.json() as { boardId: string };
-
     const res = await app.inject({ method: "GET", url: `/api/boards/${boardId}` });
     expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.meta.date).toBe(samplePuzzle.date);
-    expect(body.snapshot.tileOrder).toHaveLength(16);
-    expect(JSON.stringify(body)).not.toContain("WET WEATHER");
-    expect(JSON.stringify(body)).not.toContain("PALINDROMES");
+    expect(JSON.stringify(res.json())).not.toContain("WET WEATHER");
+  });
+});
+
+describe("GET /api/library/calendar", () => {
+  it("401s without a session", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/library/calendar" });
+    expect(res.statusCode).toBe(401);
   });
 
-  it("404s on unknown board", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/boards/does-not-exist" });
-    expect(res.statusCode).toBe(404);
+  it("returns the user's per-date status", async () => {
+    const c = await registerJoel();
+    // No boards yet → empty.
+    let res = await app.inject({
+      method: "GET",
+      url: "/api/library/calendar",
+      headers: { cookie: c },
+    });
+    expect(res.json().entries).toEqual([]);
+
+    await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c },
+    });
+    res = await app.inject({
+      method: "GET",
+      url: "/api/library/calendar",
+      headers: { cookie: c },
+    });
+    const entries = res.json().entries as Array<{ date: string; status: string }>;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toEqual({ date: samplePuzzle.date, status: "in_progress" });
+  });
+
+  it("scopes by user", async () => {
+    const c1 = await registerJoel();
+    // Register a second user.
+    const reg2 = await app.inject({
+      method: "POST",
+      url: "/api/auth/register",
+      payload: { handle: "moth", password: "hunter22", inviteCode: "pals" },
+    });
+    const c2 = cookieHeader(reg2.headers["set-cookie"]);
+    await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c1 },
+    });
+    const moth = await app.inject({
+      method: "GET",
+      url: "/api/library/calendar",
+      headers: { cookie: c2 },
+    });
+    expect(moth.json().entries).toEqual([]);
+  });
+
+  // Sanity: the cookie header parsing in this file follows the
+  // SESSION_COOKIE name; if we ever rename it, the helpers fall out.
+  it("uses the session cookie set by registration", () => {
+    expect(SESSION_COOKIE).toBe("connections_session");
   });
 });

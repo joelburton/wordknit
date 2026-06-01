@@ -68,10 +68,12 @@ export function freshSnapshot(): Snapshot {
 
 /** Stamp a new board from a puzzle. Tile order is shuffled once at
  *  creation time (collab needs a shared starting order — local shuffle
- *  only reorders the *display* for one player). Returns the new board id. */
+ *  only reorders the *display* for one player). `ownerId` is the
+ *  authed user; null is only for tests / Phase 1-style anon creation. */
 export function createBoardFromPuzzle(
   db: DatabaseSync,
   puzzle: PuzzleRow,
+  ownerId: number | null = null,
   rng: () => number = Math.random,
 ): string {
   const id = randomUUID();
@@ -80,8 +82,8 @@ export function createBoardFromPuzzle(
   const now = new Date().toISOString();
   db.prepare(
     `INSERT INTO boards
-      (id, puzzle_id, puzzle_date, groups, tile_order, snapshot, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, puzzle_id, puzzle_date, groups, tile_order, snapshot, status, owner_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     puzzle.id,
@@ -90,10 +92,57 @@ export function createBoardFromPuzzle(
     JSON.stringify(tileOrder),
     JSON.stringify(snapshot),
     snapshot.status,
+    ownerId,
     now,
     now,
   );
   return id;
+}
+
+/** Soft dedup: return the owner's most-recently-updated board for this
+ *  puzzle, or null. Used by the library-click flow to avoid stamping
+ *  a fresh board every time. Multiple boards per (user, puzzle) are
+ *  still allowed — the FE just defaults to "keep going on the one I
+ *  was last on." */
+export function findOwnedBoardForPuzzle(
+  db: DatabaseSync,
+  ownerId: number,
+  puzzleId: number,
+): string | null {
+  const row = db
+    .prepare(
+      `SELECT id FROM boards
+        WHERE owner_id = ? AND puzzle_id = ?
+        ORDER BY updated_at DESC
+        LIMIT 1`,
+    )
+    .get(ownerId, puzzleId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+/** Calendar query: for each puzzle, return the user's most-recent
+ *  board status if they own one. Untouched puzzles aren't included
+ *  here — the FE knows the full date set from `/api/puzzles` and
+ *  paints untouched as the default color. */
+export type CalendarEntry = { date: string; status: BoardStatus };
+
+export function getOwnedBoardStatusByDate(
+  db: DatabaseSync,
+  ownerId: number,
+): CalendarEntry[] {
+  return db
+    .prepare(
+      `SELECT puzzle_date as date, status
+         FROM boards b
+        WHERE owner_id = ?
+          AND puzzle_date IS NOT NULL
+          AND updated_at = (
+            SELECT MAX(updated_at) FROM boards
+             WHERE owner_id = b.owner_id AND puzzle_date = b.puzzle_date
+          )
+        ORDER BY puzzle_date DESC`,
+    )
+    .all(ownerId) as CalendarEntry[];
 }
 
 /** Load a full board row (groups included — server-side use). */

@@ -1,4 +1,4 @@
-import type { BoardState } from "@connections/shared";
+import type { BoardState, BoardStatus, PublicUser } from "@connections/shared";
 
 export class HttpError extends Error {
   constructor(
@@ -34,4 +34,45 @@ export async function createBoardFromDate(date: string): Promise<{ boardId: stri
 
 export async function getBoardState(id: string): Promise<BoardState> {
   return fetchJson<BoardState>(`/api/boards/${id}`);
+}
+
+export type CalendarEntry = { date: string; status: BoardStatus };
+
+export async function getCalendar(): Promise<CalendarEntry[]> {
+  const { entries } = await fetchJson<{ entries: CalendarEntry[] }>("/api/library/calendar");
+  return entries;
+}
+
+export async function getMe(): Promise<PublicUser | null> {
+  try {
+    const { user } = await fetchJson<{ user: PublicUser }>("/api/auth/me");
+    return user;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 401) return null;
+    throw e;
+  }
+}
+
+export async function login(handle: string, password: string): Promise<PublicUser> {
+  const { user } = await fetchJson<{ user: PublicUser }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ handle, password }),
+  });
+  return user;
+}
+
+export async function register(
+  handle: string,
+  password: string,
+  inviteCode: string,
+): Promise<PublicUser> {
+  const { user } = await fetchJson<{ user: PublicUser }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ handle, password, inviteCode }),
+  });
+  return user;
+}
+
+export async function logout(): Promise<void> {
+  await fetchJson<{ ok: true }>("/api/auth/logout", { method: "POST" });
 }
