@@ -61,9 +61,14 @@ export function useBoardSocket(
         }
       };
       ws.onclose = () => {
-        wsRef.current = null;
-        setStatus("closed");
+        // Only clear the shared ref if we're still the current socket.
+        // In React 18 StrictMode the first effect's cleanup closes its
+        // ws *after* the second effect has already opened a fresh one
+        // and assigned it to wsRef.current — unconditionally clearing
+        // here would nuke the working socket and silently break sends.
+        if (wsRef.current === ws) wsRef.current = null;
         if (stopped) return;
+        setStatus("closed");
         attempt += 1;
         const delay = Math.min(1000 * 2 ** attempt, 15_000);
         reconnectTimer = window.setTimeout(connect, delay);
