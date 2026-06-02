@@ -6,6 +6,14 @@ const apiPort = Number(process.env.API_PORT ?? 3001);
 
 export default defineConfig({
   plugins: [react()],
+  // react-draggable (transitively via react-rnd) references
+  // `process.env.NODE_ENV` at runtime. The browser has no `process`,
+  // so the reference throws "process is not defined" the moment a
+  // <Rnd> mounts. Inline the value at build time so the reference is
+  // resolved before it ever runs.
+  define: {
+    "process.env.NODE_ENV": JSON.stringify(process.env.NODE_ENV ?? "development"),
+  },
   server: {
     port: clientPort,
     strictPort: true,
