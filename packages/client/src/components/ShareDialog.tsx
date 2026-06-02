@@ -62,7 +62,7 @@ export function ShareDialog({ boardId, onClose }: Props) {
           </button>
         </header>
         <p className={styles.tag}>
-          Enter the handle of a Connections user. They'll see this board on
+          Enter the handle of a Wordknit user. They'll see this board on
           their home page.
         </p>
         <form onSubmit={share} className={styles.form}>

@@ -356,7 +356,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     <main className={styles.page}>
       <header className={styles.header}>
         <a className={styles.title} href="/" onClick={(e) => { e.preventDefault(); window.history.pushState(null, "", "/"); window.dispatchEvent(new PopStateEvent("popstate")); }}>
-          ← Connections
+          ← Wordknit
         </a>
         <div className={styles.meta}>
           <span>{state.meta.date ?? ""}</span>

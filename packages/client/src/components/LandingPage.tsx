@@ -10,8 +10,8 @@ export function LandingPage({ onAuthed }: Props) {
   const [tab, setTab] = useState<Tab>("login");
   return (
     <main className={styles.page}>
-      <h1>Connections</h1>
-      <p className={styles.tag}>collaborative NYT Connections player</p>
+      <h1>Wordknit</h1>
+      <p className={styles.tag}>a collaborative NYT Connections player</p>
       <div className={styles.tabs}>
         <button
           className={tab === "login" ? styles.tabActive : styles.tab}
@@ -32,7 +32,7 @@ export function LandingPage({ onAuthed }: Props) {
         <RegisterForm onAuthed={onAuthed} />
       )}
       <p className={styles.invite}>
-        Connections is invite-only. Ask a friend for a code, or wait for one to
+        Wordknit is invite-only. Ask a friend for a code, or wait for one to
         invite you to a game. If a friend sent you a board URL, just open it
         — you don't need an account to play.
       </p>

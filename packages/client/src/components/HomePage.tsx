@@ -18,7 +18,7 @@ export function HomePage({ user, onLogout }: Props) {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <h1>Connections</h1>
+        <h1>Wordknit</h1>
         <div className={styles.userBox}>
           <span className={styles.handle}>@{user.handle}</span>
           <button className={styles.linkBtn} onClick={doLogout}>
