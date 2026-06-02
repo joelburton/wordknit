@@ -57,6 +57,44 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     const t = setTimeout(() => setTransient(null), 2500);
     return () => clearTimeout(t);
   }, [transient]);
+
+  // Keyboard shortcuts:
+  //   /       open chat (unless typing in a field)
+  //   Alt+S   open scratchpad
+  //   Escape  close whichever panel is open
+  // Use `e.code` for the Alt-letter combo so macOS dead-key remapping
+  // doesn't make Alt+S deliver "ß" instead.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        !!target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if (e.key === "Escape") {
+        if (chatOpen || scratchpadOpen || shareOpen) {
+          e.preventDefault();
+          setChatOpen(false);
+          setScratchpadOpen(false);
+          setShareOpen(false);
+        }
+        return;
+      }
+      if (e.altKey && e.code === "KeyS" && !inEditable) {
+        e.preventDefault();
+        setScratchpadOpen(true);
+        return;
+      }
+      if (e.key === "/" && !inEditable && !chatOpen) {
+        e.preventDefault();
+        setChatOpen(true);
+        return;
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chatOpen, scratchpadOpen, shareOpen]);
   const identity = useMemo(() => identityForUser(user), [user]);
 
   useEffect(() => {
