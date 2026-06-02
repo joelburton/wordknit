@@ -36,6 +36,13 @@ export async function getBoardState(id: string): Promise<BoardState> {
   return fetchJson<BoardState>(`/api/boards/${id}`);
 }
 
+export type Hint = { level: 0 | 1 | 2 | 3; firstWord: string };
+
+export async function getHint(id: string): Promise<Hint[]> {
+  const { hints } = await fetchJson<{ hints: Hint[] }>(`/api/boards/${id}/hint`);
+  return hints;
+}
+
 export type CalendarEntry = { date: string; status: BoardStatus };
 
 export async function getCalendar(): Promise<CalendarEntry[]> {

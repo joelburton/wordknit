@@ -5,6 +5,7 @@ import { identityForUser } from "../chatIdentity";
 import { useAutoFitFont } from "../useAutoFitFont";
 import { useBoardSocket } from "../useBoardSocket";
 import { ChatPanel } from "./ChatPanel";
+import { HintDialog } from "./HintDialog";
 import { ScratchpadPanel } from "./ScratchpadPanel";
 import { ShareDialog } from "./ShareDialog";
 import { SolvedDialog } from "./SolvedDialog";
@@ -33,6 +34,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
    *  to pick a colour. */
   const [animatingTiles, setAnimatingTiles] = useState<Map<string, number>>(() => new Map());
   const [shareOpen, setShareOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
   /** Transient banner ("you already tried that"). Auto-clears. */
   const [transient, setTransient] = useState<string | null>(null);
   const [endDialogOpen, setEndDialogOpen] = useState(false);
@@ -99,11 +101,12 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
       if (e.key === "Escape") {
-        if (chatOpen || scratchpadOpen || shareOpen) {
+        if (chatOpen || scratchpadOpen || shareOpen || hintOpen) {
           e.preventDefault();
           setChatOpen(false);
           setScratchpadOpen(false);
           setShareOpen(false);
+          setHintOpen(false);
         }
         return;
       }
@@ -120,7 +123,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [chatOpen, scratchpadOpen, shareOpen]);
+  }, [chatOpen, scratchpadOpen, shareOpen, hintOpen]);
   const identity = useMemo(() => identityForUser(user), [user]);
 
   useEffect(() => {
@@ -357,6 +360,9 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
         </a>
         <div className={styles.meta}>
           <span>{state.meta.date ?? ""}</span>
+          <button className={styles.linkBtn} onClick={() => setHintOpen(true)}>
+            hint
+          </button>
           <button className={styles.linkBtn} onClick={() => setScratchpadOpen((v) => !v)}>
             scratchpad
           </button>
@@ -467,6 +473,8 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           onClose={() => setEndDialogOpen(false)}
         />
       )}
+
+      {hintOpen && <HintDialog boardId={boardId} onClose={() => setHintOpen(false)} />}
     </main>
   );
 }

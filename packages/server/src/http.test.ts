@@ -144,6 +144,33 @@ describe("GET /api/boards/:id", () => {
   });
 });
 
+describe("GET /api/boards/:id/hint", () => {
+  it("returns the first member of each group, sorted by level", async () => {
+    const c1 = await registerJoel();
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/boards",
+      payload: { date: samplePuzzle.date },
+      headers: { cookie: c1 },
+    });
+    const { boardId } = created.json() as { boardId: string };
+    const res = await app.inject({ method: "GET", url: `/api/boards/${boardId}/hint` });
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { hints: Array<{ level: number; firstWord: string }> };
+    expect(body.hints).toEqual([
+      { level: 0, firstWord: "HAIL" },
+      { level: 1, firstWord: "BUCKS" },
+      { level: 2, firstWord: "OPTION" },
+      { level: 3, firstWord: "KAYAK" },
+    ]);
+  });
+
+  it("404s on unknown board", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/boards/missing/hint" });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
 describe("GET /api/library/calendar", () => {
   it("401s without a session", async () => {
     const res = await app.inject({ method: "GET", url: "/api/library/calendar" });

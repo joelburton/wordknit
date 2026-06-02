@@ -78,6 +78,20 @@ export function registerHttpRoutes(app: FastifyInstance, { db, store }: HttpDeps
     return publicBoardState(board);
   });
 
+  app.get<{ Params: { id: string } }>("/api/boards/:id/hint", async (req, reply) => {
+    // Returns the first member of each group, by difficulty level —
+    // a deliberate spoiler the player has to click for. Public, like
+    // GET /api/boards/:id: the URL is the access barrier under
+    // Posture A, and the hint is no more secret than the snapshot.
+    const board = loadBoard(db, req.params.id);
+    if (!board) return reply.code(404).send({ error: "no such board" });
+    const hints = board.groups
+      .slice()
+      .sort((a, b) => a.level - b.level)
+      .map((g) => ({ level: g.level, firstWord: g.members[0] ?? "" }));
+    return { hints };
+  });
+
   app.delete<{ Params: { id: string } }>("/api/boards/:id", async (req, reply) => {
     if (!req.user) return reply.code(401).send({ error: "unauthenticated" });
     // Caller must be a member. Return 404 (same observable) for both
