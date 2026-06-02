@@ -1,6 +1,7 @@
 import type { PublicUser } from "@connections/shared";
 import { logout } from "../api";
 import { Calendar } from "./Calendar";
+import { MyGames } from "./MyGames";
 import styles from "./HomePage.module.css";
 
 type Props = {
@@ -25,6 +26,7 @@ export function HomePage({ user, onLogout }: Props) {
           </button>
         </div>
       </header>
+      <MyGames />
       <Calendar />
     </main>
   );

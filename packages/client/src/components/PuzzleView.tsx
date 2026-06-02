@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { BoardState, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { BoardState, ChatMessage, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
 import { getBoardState, HttpError, logout } from "../api";
 import { identityForUser } from "../chatIdentity";
 import { useBoardSocket } from "../useBoardSocket";
+import { ChatPanel } from "./ChatPanel";
+import { ScratchpadPanel } from "./ScratchpadPanel";
+import { ShareDialog } from "./ShareDialog";
 import styles from "./PuzzleView.module.css";
 
 type Props = {
@@ -22,6 +25,29 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   const [displayOrder, setDisplayOrder] = useState<string[] | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [shakeTiles, setShakeTiles] = useState<string[] | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  /** Per-peer selections, keyed by color (the most stable
+   *  per-presence identifier — name can change but color is per
+   *  browser). Pure UI state; not persisted; cleared on peer-left. */
+  const [peers, setPeers] = useState<Map<string, { name: string; tiles: string[] }>>(
+    () => new Map(),
+  );
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpad, setScratchpad] = useState<{ text: string; lockedBy: { name: string; color: string } | null }>(
+    () => ({ text: "", lockedBy: null }),
+  );
+  // The onMessage callback closes over the initial value of chatOpen
+  // (it's memoised with [] so it doesn't get re-created every send).
+  // The ref lets it see the *current* open state to decide whether
+  // an incoming chat counts as unread.
+  const chatOpenRef = useRef(false);
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) setChatUnread(0);
+  }, [chatOpen]);
   const identity = useMemo(() => identityForUser(user), [user]);
 
   useEffect(() => {
@@ -108,6 +134,41 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
       setSelection([]);
     } else if (msg.type === "groupFound") {
       setSelection([]);
+      // Found tiles are about to disappear from the grid; drop them
+      // from every peer's selection too so we don't paint pips on
+      // tiles that no longer exist.
+      setPeers((prev) => {
+        const next = new Map(prev);
+        const found = new Set(msg.members);
+        for (const [color, peer] of next) {
+          const filtered = peer.tiles.filter((t) => !found.has(t));
+          if (filtered.length !== peer.tiles.length) {
+            next.set(color, { ...peer, tiles: filtered });
+          }
+        }
+        return next;
+      });
+    } else if (msg.type === "peerSelection") {
+      setPeers((prev) => {
+        const next = new Map(prev);
+        if (msg.tiles.length === 0) next.delete(msg.color);
+        else next.set(msg.color, { name: msg.name, tiles: msg.tiles });
+        return next;
+      });
+    } else if (msg.type === "peerLeft") {
+      setPeers((prev) => {
+        if (!prev.has(msg.color)) return prev;
+        const next = new Map(prev);
+        next.delete(msg.color);
+        return next;
+      });
+    } else if (msg.type === "chatHistory") {
+      setChatMessages(msg.messages);
+    } else if (msg.type === "chatMessage") {
+      setChatMessages((prev) => [...prev, msg.message]);
+      setChatUnread((u) => (chatOpenRef.current ? u : u + 1));
+    } else if (msg.type === "scratchpadState") {
+      setScratchpad({ text: msg.text, lockedBy: msg.lockedBy });
     }
   }, []);
 
@@ -123,6 +184,15 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   const remainingTiles = displayOrder.filter((t) => !foundMembers.has(t));
   const sortedFound = snapshot.foundGroups.slice().sort((a, b) => a.level - b.level);
   const finished = snapshot.status !== "in_progress";
+  /** color → tile reverse map so each TileButton can render pips. */
+  const peerColorsByTile = new Map<string, Array<{ color: string; name: string }>>();
+  for (const [color, peer] of peers) {
+    for (const t of peer.tiles) {
+      const list = peerColorsByTile.get(t) ?? [];
+      list.push({ color, name: peer.name });
+      peerColorsByTile.set(t, list);
+    }
+  }
 
   function toggle(tile: string) {
     if (finished) return;
@@ -164,16 +234,28 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
         </a>
         <div className={styles.meta}>
           <span>{state.meta.date ?? ""}</span>
+          <button className={styles.linkBtn} onClick={() => setScratchpadOpen((v) => !v)}>
+            scratchpad
+          </button>
+          <button className={styles.linkBtn} onClick={() => setChatOpen((v) => !v)}>
+            chat
+            {chatUnread > 0 && <span className={styles.unread}>{chatUnread}</span>}
+          </button>
           {user && (
-            <button
-              className={styles.linkBtn}
-              onClick={async () => {
-                await logout();
-                onLogout();
-              }}
-            >
-              log out @{user.handle}
-            </button>
+            <>
+              <button className={styles.linkBtn} onClick={() => setShareOpen(true)}>
+                share
+              </button>
+              <button
+                className={styles.linkBtn}
+                onClick={async () => {
+                  await logout();
+                  onLogout();
+                }}
+              >
+                log out @{user.handle}
+              </button>
+            </>
           )}
           {status !== "open" && <span className={styles.statusDot}>{status}</span>}
         </div>
@@ -192,6 +274,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
               key={tile}
               tile={tile}
               selected={selection.includes(tile)}
+              peers={peerColorsByTile.get(tile) ?? []}
               shake={shakeKey > 0 && shakeTiles?.includes(tile) === true}
               shakeKey={shakeKey}
               onClick={() => toggle(tile)}
@@ -230,6 +313,24 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
       )}
 
       <GuessHistory guesses={snapshot.guesses} />
+
+      {shareOpen && <ShareDialog boardId={boardId} onClose={() => setShareOpen(false)} />}
+
+      <ChatPanel
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        messages={chatMessages}
+        onSend={(text) => send({ type: "chat", text })}
+      />
+
+      <ScratchpadPanel
+        open={scratchpadOpen}
+        onClose={() => setScratchpadOpen(false)}
+        text={scratchpad.text}
+        lockedBy={scratchpad.lockedBy}
+        myIdentity={identity}
+        onSend={send}
+      />
     </main>
   );
 }
@@ -246,12 +347,14 @@ function FoundBand({ group }: { group: FoundGroup }) {
 function TileButton({
   tile,
   selected,
+  peers,
   shake,
   shakeKey,
   onClick,
 }: {
   tile: string;
   selected: boolean;
+  peers: Array<{ color: string; name: string }>;
   shake: boolean;
   shakeKey: number;
   onClick: () => void;
@@ -264,6 +367,18 @@ function TileButton({
       onClick={onClick}
     >
       {tile}
+      {peers.length > 0 && (
+        <span className={styles.peerPips}>
+          {peers.map((p) => (
+            <span
+              key={p.color}
+              className={styles.peerPip}
+              style={{ background: p.color }}
+              title={p.name}
+            />
+          ))}
+        </span>
+      )}
     </button>
   );
 }

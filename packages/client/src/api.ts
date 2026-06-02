@@ -76,3 +76,35 @@ export async function register(
 export async function logout(): Promise<void> {
   await fetchJson<{ ok: true }>("/api/auth/logout", { method: "POST" });
 }
+
+export type MyBoardRow = {
+  id: string;
+  puzzleId: number | null;
+  date: string | null;
+  status: BoardStatus;
+  progress: string;
+  mistakes: number;
+  updatedAt: string;
+  members: string[];
+  isLive: boolean;
+};
+
+export async function listMyBoards(): Promise<MyBoardRow[]> {
+  const { boards } = await fetchJson<{ boards: MyBoardRow[] }>("/api/boards");
+  return boards;
+}
+
+export async function leaveBoard(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+  return fetchJson<{ ok: boolean; deleted: boolean }>(`/api/boards/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export type ShareResult = { handle: string; alreadyMember: boolean };
+
+export async function shareBoard(id: string, handle: string): Promise<ShareResult> {
+  return fetchJson<ShareResult>(`/api/boards/${id}/share`, {
+    method: "POST",
+    body: JSON.stringify({ handle }),
+  });
+}

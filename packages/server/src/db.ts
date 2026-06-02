@@ -123,6 +123,42 @@ export const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 3: sharing as an M2M. A user sees a board in "My Games"
+    // iff they have a row in this table. Sharing = inserting a row;
+    // "leave board" = deleting your row, and if it was the last
+    // row, the route layer hard-deletes the board (force-closes WS
+    // sockets + evicts the cache) in the same transaction.
+    //
+    // The "at most one board per (user, puzzle)" invariant lives in
+    // application code (soft dedup), not the schema. Multiple boards
+    // per pair are allowed (a user can have a solo board AND one
+    // shared with them).
+    //
+    // Backfill: every existing board with an owner gets an
+    // (owner, board) join row so anyone already on a Phase 2 board
+    // keeps seeing it on My Games. Anon-era boards (owner_id NULL)
+    // stay membership-less — URL-accessible but undiscoverable.
+    version: 3,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE boards_users (
+          board_id    TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+          user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at  TEXT NOT NULL,
+          PRIMARY KEY (board_id, user_id)
+        );
+        CREATE INDEX boards_users_user_id ON boards_users (user_id);
+      `);
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO boards_users (board_id, user_id, created_at)
+         SELECT id, owner_id, ?
+           FROM boards
+          WHERE owner_id IS NOT NULL`,
+      ).run(now);
+    },
+  },
 ];
 
 export function openDb(path: string = process.env.DB_PATH ?? DEFAULT_DB_PATH): DatabaseSync {

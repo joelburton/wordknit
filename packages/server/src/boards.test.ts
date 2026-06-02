@@ -1,14 +1,23 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
+import { insertInviteCode, createUser } from "./auth.js";
 import { openDb } from "./db.js";
 import { insertPuzzleRow, type RawPuzzle } from "./importer.js";
 import {
+  addBoardMembership,
+  countMembers,
   createBoardFromPuzzle,
+  deleteBoard,
+  findMemberBoardForPuzzle,
+  getMemberBoardStatusByDate,
   getPuzzle,
   getPuzzleByDate,
+  isMember,
+  listMyBoards,
   listPuzzles,
   loadBoard,
   publicBoardState,
+  removeBoardMembership,
   writeBoardSnapshot,
 } from "./boards.js";
 
@@ -81,6 +90,96 @@ describe("publicBoardState", () => {
   });
 });
 
+describe("membership", () => {
+  function mkUser(handle: string): number {
+    const r = createUser(db, { handle, password: "hunter22", inviteCode: "pals" });
+    if (!r.ok) throw new Error("setup failure: " + r.reason);
+    return r.user.id;
+  }
+
+  beforeEach(() => {
+    insertInviteCode(db, "pals");
+  });
+
+  it("createBoardFromPuzzle inserts the owner into boards_users", () => {
+    const userId = mkUser("joel");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, userId);
+    expect(isMember(db, boardId, userId)).toBe(true);
+    expect(countMembers(db, boardId)).toBe(1);
+  });
+
+  it("findMemberBoardForPuzzle returns most-recent for the user", () => {
+    const userId = mkUser("joel");
+    const b1 = createBoardFromPuzzle(db, getPuzzle(db, 1)!, userId);
+    db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", b1);
+    const b2 = createBoardFromPuzzle(db, getPuzzle(db, 1)!, userId);
+    expect(findMemberBoardForPuzzle(db, userId, 1)).toBe(b2);
+  });
+
+  it("findMemberBoardForPuzzle includes boards shared with the user", () => {
+    const owner = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, owner);
+    expect(findMemberBoardForPuzzle(db, sharee, 1)).toBeNull();
+    addBoardMembership(db, boardId, sharee);
+    expect(findMemberBoardForPuzzle(db, sharee, 1)).toBe(boardId);
+  });
+
+  it("addBoardMembership is idempotent", () => {
+    const userId = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, userId);
+    expect(addBoardMembership(db, boardId, sharee)).toBe(true);
+    expect(addBoardMembership(db, boardId, sharee)).toBe(false);
+    expect(countMembers(db, boardId)).toBe(2);
+  });
+
+  it("removeBoardMembership drops the row", () => {
+    const owner = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, owner);
+    addBoardMembership(db, boardId, sharee);
+    removeBoardMembership(db, boardId, sharee);
+    expect(isMember(db, boardId, sharee)).toBe(false);
+    expect(countMembers(db, boardId)).toBe(1);
+  });
+
+  it("deleteBoard cascades boards_users rows", () => {
+    const owner = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, owner);
+    addBoardMembership(db, boardId, sharee);
+    deleteBoard(db, boardId);
+    expect(countMembers(db, boardId)).toBe(0);
+  });
+
+  it("listMyBoards returns rows with co-player handles excluded", () => {
+    const owner = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, owner);
+    addBoardMembership(db, boardId, sharee);
+
+    const ownerView = listMyBoards(db, owner);
+    expect(ownerView).toHaveLength(1);
+    expect(ownerView[0]!.members).toEqual(["moth"]);
+    expect(ownerView[0]!.progress).toBe("0/4");
+
+    const shareeView = listMyBoards(db, sharee);
+    expect(shareeView[0]!.members).toEqual(["joel"]);
+  });
+
+  it("getMemberBoardStatusByDate matches the membership query", () => {
+    const owner = mkUser("joel");
+    const sharee = mkUser("moth");
+    const boardId = createBoardFromPuzzle(db, getPuzzle(db, 1)!, owner);
+    addBoardMembership(db, boardId, sharee);
+    const entries = getMemberBoardStatusByDate(db, sharee);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.date).toBe(samplePuzzle.date);
+    expect(entries[0]!.status).toBe("in_progress");
+  });
+});
+
 describe("writeBoardSnapshot", () => {
   it("persists snapshot and status mutations", () => {
     const puzzle = getPuzzle(db, 1)!;
@@ -89,7 +188,7 @@ describe("writeBoardSnapshot", () => {
     board.snapshot.mistakes = 2;
     board.snapshot.status = "solved";
     board.snapshot.version = 5;
-    writeBoardSnapshot(db, board);
+    writeBoardSnapshot(db, board, "[]");
     const reloaded = loadBoard(db, boardId)!;
     expect(reloaded.snapshot.mistakes).toBe(2);
     expect(reloaded.snapshot.version).toBe(5);

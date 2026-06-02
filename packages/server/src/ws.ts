@@ -38,6 +38,22 @@ type PerSocket = {
 };
 
 const CHAT_MAX_LEN = 1000;
+const SCRATCHPAD_MAX_LEN = 10_000;
+/** Don't allow a takeover to steal from someone whose last edit was
+ *  within this window — short enough that the grace doesn't surprise
+ *  active typists, long enough that a momentary pause yields the lock. */
+const TAKEOVER_GRACE_MS = 1_000;
+
+/** Per-board scratchpad lock state. Lives only in memory; on the
+ *  last-socket-leaves flush it dies with the cache entry. The text
+ *  is persisted on the board's snapshot. */
+type ScratchpadLock = {
+  holder: WebSocket;
+  identity: Identity;
+  /** Wall-clock of last edit; used for the takeover grace. */
+  lastEditAt: number;
+};
+const scratchpadLocks = new Map<string, ScratchpadLock>();
 
 export function registerWsRoutes(app: FastifyInstance, deps: WsDeps): void {
   const heartbeatMs = deps.heartbeatIntervalMs ?? 30_000;
@@ -68,6 +84,10 @@ export function registerWsRoutes(app: FastifyInstance, deps: WsDeps): void {
       perSocket.set(socket, state);
 
       send(socket, { type: "snapshot", snapshot: entry.row.snapshot });
+      if (entry.chat.length > 0) {
+        send(socket, { type: "chatHistory", messages: entry.chat.slice() });
+      }
+      send(socket, scratchpadStateFor(entry.row.id, entry.row.snapshot.scratchpadText));
 
       const heartbeat = setInterval(() => {
         if (state.missedPongs >= pongTolerance) {
@@ -105,7 +125,18 @@ export function registerWsRoutes(app: FastifyInstance, deps: WsDeps): void {
         if (state.identity) {
           broadcast(entry, { type: "peerLeft", color: state.identity.color }, socket);
         }
+        // If we held the scratchpad lock, release it and rebroadcast.
+        const lock = scratchpadLocks.get(boardId);
+        if (lock && lock.holder === socket) {
+          scratchpadLocks.delete(boardId);
+          broadcast(entry, scratchpadStateFor(boardId, entry.row.snapshot.scratchpadText));
+        }
         deps.store.detachSocket(boardId, socket);
+        // After detachSocket: if that was the last socket, the cache
+        // entry has been evicted and any lingering lock for it is moot.
+        // Drop it eagerly so a future board with the same id (an admin
+        // resurrects a deleted one, say) starts unlocked.
+        if (!deps.store.has(boardId)) scratchpadLocks.delete(boardId);
       });
     },
   );
@@ -227,6 +258,43 @@ function handleMessage(
       store.markDirty(entry.row.id);
       return;
     }
+    case "scratchpadTakeover": {
+      if (!state.identity) return;
+      const cur = scratchpadLocks.get(entry.row.id);
+      if (cur && cur.holder !== socket) {
+        // Reject the steal if the current holder edited very recently.
+        // The active-typing grace prevents a peer race from yanking
+        // the lock mid-keystroke. No-op outside the window; the steal
+        // just goes through.
+        if (Date.now() - cur.lastEditAt < TAKEOVER_GRACE_MS) return;
+      }
+      scratchpadLocks.set(entry.row.id, {
+        holder: socket,
+        identity: state.identity,
+        lastEditAt: Date.now(),
+      });
+      broadcast(entry, scratchpadStateFor(entry.row.id, entry.row.snapshot.scratchpadText));
+      return;
+    }
+    case "scratchpadRelease": {
+      const cur = scratchpadLocks.get(entry.row.id);
+      if (cur && cur.holder === socket) {
+        scratchpadLocks.delete(entry.row.id);
+        broadcast(entry, scratchpadStateFor(entry.row.id, entry.row.snapshot.scratchpadText));
+      }
+      return;
+    }
+    case "scratchpadEdit": {
+      if (typeof msg.text !== "string") return;
+      const cur = scratchpadLocks.get(entry.row.id);
+      if (!cur || cur.holder !== socket) return; // non-holder edits are silently dropped
+      const text = msg.text.slice(0, SCRATCHPAD_MAX_LEN);
+      entry.row.snapshot.scratchpadText = text;
+      cur.lastEditAt = Date.now();
+      store.markDirty(entry.row.id);
+      broadcast(entry, scratchpadStateFor(entry.row.id, text));
+      return;
+    }
     case "chat": {
       if (typeof msg.text !== "string") return;
       const text = msg.text.slice(0, CHAT_MAX_LEN).trim();
@@ -238,14 +306,20 @@ function handleMessage(
         text,
         ts: Date.now(),
       };
-      // Chat history is part of the snapshot's blast radius but lives
-      // on its own column in the DB. For Phase 1 we keep an in-memory
-      // log on the board row; persistence comes with auth in a later
-      // phase. For now, broadcast and drop.
+      store.appendChat(entry.row.id, message);
       broadcast(entry, { type: "chatMessage", message });
       return;
     }
   }
+}
+
+function scratchpadStateFor(boardId: string, text: string): ServerMessage {
+  const lock = scratchpadLocks.get(boardId);
+  return {
+    type: "scratchpadState",
+    text,
+    lockedBy: lock ? { name: lock.identity.name, color: lock.identity.color } : null,
+  };
 }
 
 function cleanSelection(tiles: unknown[], entry: StoredBoard): string[] {

@@ -49,6 +49,17 @@
   text-decoration: underline;
 }
 
+.unread {
+  background: #e11d48;
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  margin-left: 0.25rem;
+  vertical-align: 2px;
+}
+
 .foundStack {
   display: flex;
   flex-direction: column;
@@ -92,6 +103,7 @@
 }
 
 .tile {
+  position: relative;
   background: #efefe6;
   border: none;
   border-radius: 6px;
@@ -104,6 +116,22 @@
   min-height: 4.5rem;
   word-break: break-word;
   line-height: 1.05;
+}
+
+.peerPips {
+  position: absolute;
+  bottom: 0.25rem;
+  right: 0.3rem;
+  display: flex;
+  gap: 2px;
+}
+.peerPip {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  border: 1px solid white;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
 }
 .tile:hover {
   background: #e3e3d8;

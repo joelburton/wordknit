@@ -45,6 +45,10 @@ async function boot(): Promise<Harness> {
   return { app, db, store, port: addr.port, boardId };
 }
 
+/** Connect-time messages the server sends before the first user-driven
+ *  message arrives. Tests skip past these with `awaitReady`. */
+const STARTUP_TYPES = new Set(["snapshot", "chatHistory", "scratchpadState"]);
+
 /** Test-side helper: wraps a WebSocket with a synchronous message
  *  queue so tests can wait on messages without racing the snapshot
  *  the server sends immediately on connect. */
@@ -54,6 +58,10 @@ type WsHandle = {
   messages: ServerMessage[];
   /** Wait for the next message after `fromIndex` (default: current length). */
   next: (fromIndex?: number) => Promise<ServerMessage>;
+  /** Wait until all startup messages have arrived and return the
+   *  current `messages.length` so tests can wait for messages
+   *  *after* that index. */
+  awaitReady: () => Promise<number>;
 };
 
 function open(port: number, boardId: string): WsHandle {
@@ -76,7 +84,7 @@ function open(port: number, boardId: string): WsHandle {
       }
     }
   });
-  return {
+  const handle: WsHandle = {
     ws,
     messages,
     next(fromIndex) {
@@ -84,7 +92,21 @@ function open(port: number, boardId: string): WsHandle {
       if (messages.length > idx) return Promise.resolve(messages[idx]!);
       return new Promise((resolve) => waiters.push({ fromIndex: idx, resolve }));
     },
+    async awaitReady() {
+      // Wait for at least one message (the snapshot) and then settle
+      // briefly so chatHistory + scratchpadState can also arrive.
+      await handle.next(0);
+      await delay(15);
+      // If the last message is a startup type, we're at steady state.
+      while (messages.length > 0 && STARTUP_TYPES.has(messages[messages.length - 1]!.type)) {
+        const before = messages.length;
+        await delay(10);
+        if (messages.length === before) break;
+      }
+      return messages.length;
+    },
   };
+  return handle;
 }
 
 function waitClose(ws: WebSocket): Promise<{ code: number }> {
@@ -134,13 +156,13 @@ describe("ws /ws/boards/:id", () => {
   it("rebroadcasts selectionChanged to peers but not the sender", async () => {
     const a = open(h.port, h.boardId);
     const b = open(h.port, h.boardId);
-    await Promise.all([a.next(0), b.next(0)]); // snapshots
+    const [, bReady] = await Promise.all([a.awaitReady(), b.awaitReady()]);
 
     send(a.ws, { type: "hello", name: "alpha", color: "#aa0000" });
     send(b.ws, { type: "hello", name: "beta", color: "#0000bb" });
     send(a.ws, { type: "selectionChanged", tiles: ["HAIL", "RAIN"] });
 
-    const peerMsg = await b.next(1);
+    const peerMsg = await b.next(bReady);
     expect(peerMsg.type).toBe("peerSelection");
     if (peerMsg.type === "peerSelection") {
       expect(peerMsg.color).toBe("#aa0000");
@@ -157,10 +179,10 @@ describe("ws /ws/boards/:id", () => {
 
   it("broadcasts groupFound on a correct submit", async () => {
     const a = open(h.port, h.boardId);
-    await a.next(0); // snapshot
+    const ready = await a.awaitReady();
     send(a.ws, { type: "hello", name: "alpha", color: "#aa0000" });
     send(a.ws, { type: "submitGuess", tiles: ["HAIL", "RAIN", "SLEET", "SNOW"] });
-    const found = await a.next(1);
+    const found = await a.next(ready);
     expect(found.type).toBe("groupFound");
     if (found.type === "groupFound") {
       expect(found.group).toBe("WET WEATHER");
@@ -221,13 +243,54 @@ describe("ws /ws/boards/:id", () => {
     await waitClose(a.ws);
   });
 
+  it("scratchpad lock + edit + release lifecycle", async () => {
+    const a = open(h.port, h.boardId);
+    const b = open(h.port, h.boardId);
+    const [aReady, bReady] = await Promise.all([a.awaitReady(), b.awaitReady()]);
+
+    // Initial scratchpad state arrives during awaitReady().
+    const initialA = [...a.messages].reverse().find((m: ServerMessage) => m.type === "scratchpadState");
+    expect(initialA?.type).toBe("scratchpadState");
+    if (initialA?.type === "scratchpadState") {
+      expect(initialA.text).toBe("");
+      expect(initialA.lockedBy).toBeNull();
+    }
+
+    send(a.ws, { type: "hello", name: "alpha", color: "#aa0000" });
+    send(a.ws, { type: "scratchpadTakeover" });
+    const lockA = await a.next(aReady);
+    expect(lockA.type).toBe("scratchpadState");
+    if (lockA.type === "scratchpadState") expect(lockA.lockedBy?.name).toBe("alpha");
+
+    // Non-holder edit is silently ignored.
+    send(b.ws, { type: "scratchpadEdit", text: "stolen" });
+    await delay(30);
+    expect(a.messages.filter((m) => m.type === "scratchpadState" && m.text === "stolen")).toHaveLength(0);
+
+    // Holder edit is broadcast to peers.
+    send(a.ws, { type: "scratchpadEdit", text: "RACECAR is a palindrome" });
+    const editB = await b.next(bReady + 1); // +1 to skip alpha's lock state
+    expect(editB.type).toBe("scratchpadState");
+    if (editB.type === "scratchpadState") expect(editB.text).toBe("RACECAR is a palindrome");
+
+    // Release returns the lock to null.
+    send(a.ws, { type: "scratchpadRelease" });
+    await delay(30);
+    const releasedA = [...a.messages].reverse().find((m: ServerMessage) => m.type === "scratchpadState");
+    if (releasedA?.type === "scratchpadState") expect(releasedA.lockedBy).toBeNull();
+
+    a.ws.close();
+    b.ws.close();
+    await Promise.all([waitClose(a.ws), waitClose(b.ws)]);
+  });
+
   it("broadcasts chat to peers", async () => {
     const a = open(h.port, h.boardId);
     const b = open(h.port, h.boardId);
-    await Promise.all([a.next(0), b.next(0)]); // snapshots
+    const [, bReady] = await Promise.all([a.awaitReady(), b.awaitReady()]);
     send(a.ws, { type: "hello", name: "alpha", color: "#a00" });
     send(a.ws, { type: "chat", text: "hi" });
-    const m = await b.next(1);
+    const m = await b.next(bReady);
     expect(m.type).toBe("chatMessage");
     if (m.type === "chatMessage") {
       expect(m.message.name).toBe("alpha");

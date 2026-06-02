@@ -1,0 +1,104 @@
+.section {
+  margin-bottom: 2rem;
+}
+
+.h2 {
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7280;
+  margin: 0 0 0.5rem;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  background: white;
+}
+
+.openBtn {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 6rem 3rem 5rem 1fr auto;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.openBtn:hover {
+  background: #f9fafb;
+}
+
+.date {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.progress {
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.mistakes {
+  font-size: 0.8rem;
+  color: #b91c1c;
+}
+
+.members {
+  font-size: 0.85rem;
+  color: #4b5563;
+}
+
+.liveBadge {
+  background: #16a34a;
+  color: white;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  align-self: center;
+}
+
+.leaveBtn {
+  padding: 0 0.7rem;
+  background: none;
+  border: none;
+  border-left: 1px solid #e5e7eb;
+  font-size: 1.2rem;
+  color: #9ca3af;
+  cursor: pointer;
+}
+.leaveBtn:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.statusSolved {
+  border-left: 4px solid #a0c35a;
+}
+.statusLost {
+  border-left: 4px solid #fca5a5;
+}
+.statusInProgress {
+  border-left: 4px solid #fde68a;
+}

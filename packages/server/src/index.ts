@@ -38,7 +38,7 @@ await app.register(websocket);
 
 const store = new BoardStore(db);
 registerAuthRoutes(app, db);
-registerHttpRoutes(app, { db });
+registerHttpRoutes(app, { db, store });
 registerWsRoutes(app, { db, store });
 
 // Drain dirty cached boards on graceful shutdown.

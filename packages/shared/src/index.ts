@@ -64,10 +64,14 @@ export type ClientMessage =
   | { type: "selectionChanged"; tiles: string[] }
   | { type: "submitGuess"; tiles: string[] }
   | { type: "deselectAll" }
-  | { type: "chat"; text: string };
+  | { type: "chat"; text: string }
+  | { type: "scratchpadEdit"; text: string }
+  | { type: "scratchpadTakeover" }
+  | { type: "scratchpadRelease" };
 
 export type ServerMessage =
   | { type: "snapshot"; snapshot: Snapshot }
+  | { type: "chatHistory"; messages: ChatMessage[] }
   | { type: "peerSelection"; color: string; name: string; tiles: string[] }
   | { type: "peerLeft"; color: string }
   | {
@@ -87,4 +91,9 @@ export type ServerMessage =
     }
   | { type: "puzzleSolved" }
   | { type: "puzzleLost"; revealedGroups: FoundGroup[] }
-  | { type: "chatMessage"; message: ChatMessage };
+  | { type: "chatMessage"; message: ChatMessage }
+  | {
+      type: "scratchpadState";
+      text: string;
+      lockedBy: { name: string; color: string } | null;
+    };

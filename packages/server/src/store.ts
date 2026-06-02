@@ -11,12 +11,15 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import type { WebSocket } from "ws";
-import { loadBoard, writeBoardSnapshot, type BoardRow } from "./boards.js";
+import type { ChatMessage } from "@connections/shared";
+import { loadBoard, loadBoardChat, writeBoardSnapshot, type BoardRow } from "./boards.js";
 
 export const FLUSH_DEBOUNCE_MS = 15_000;
+const CHAT_HISTORY_LIMIT = 500;
 
 export type StoredBoard = {
   row: BoardRow;
+  chat: ChatMessage[];
   sockets: Set<WebSocket>;
   dirty: boolean;
   flushTimer: NodeJS.Timeout | null;
@@ -39,10 +42,56 @@ export class BoardStore {
     if (!entry) {
       const row = loadBoard(this.db, id);
       if (!row) return null;
-      entry = { row, sockets: new Set(), dirty: false, flushTimer: null };
+      const chatJson = loadBoardChat(this.db, id) ?? "[]";
+      let chat: ChatMessage[];
+      try {
+        chat = JSON.parse(chatJson) as ChatMessage[];
+        if (!Array.isArray(chat)) chat = [];
+      } catch {
+        chat = [];
+      }
+      entry = { row, chat, sockets: new Set(), dirty: false, flushTimer: null };
       this.boards.set(id, entry);
     }
     return entry;
+  }
+
+  /** Append a chat message and mark the board dirty for flush. */
+  appendChat(id: string, message: ChatMessage): void {
+    const entry = this.boards.get(id);
+    if (!entry) return;
+    entry.chat.push(message);
+    if (entry.chat.length > CHAT_HISTORY_LIMIT) {
+      entry.chat.splice(0, entry.chat.length - CHAT_HISTORY_LIMIT);
+    }
+    this.markDirty(id);
+  }
+
+  /** Set of board ids with at least one connected socket. */
+  liveIds(): Set<string> {
+    const out = new Set<string>();
+    for (const [id, entry] of this.boards) {
+      if (entry.sockets.size > 0) out.add(id);
+    }
+    return out;
+  }
+
+  /** Force-close every socket on a board and evict the entry. Used by
+   *  the "leave board, was last member, board is deleted" route so
+   *  open WS clients don't keep typing into a tombstoned board. */
+  evictBoard(id: string): void {
+    const entry = this.boards.get(id);
+    if (!entry) return;
+    for (const ws of entry.sockets) {
+      try {
+        ws.close(4410, "board deleted");
+      } catch {
+        // ignore
+      }
+    }
+    entry.sockets.clear();
+    if (entry.flushTimer) clearTimeout(entry.flushTimer);
+    this.boards.delete(id);
   }
 
   /** Register a new socket on the board. Idempotent. */
@@ -82,7 +131,7 @@ export class BoardStore {
     }
     if (entry.dirty) {
       try {
-        writeBoardSnapshot(this.db, entry.row);
+        writeBoardSnapshot(this.db, entry.row, JSON.stringify(entry.chat));
         entry.dirty = false;
       } catch (err) {
         // Best-effort: a flush during shutdown can race the db.close()
