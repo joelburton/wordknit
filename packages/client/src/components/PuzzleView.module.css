@@ -153,6 +153,28 @@
   animation: shake 380ms cubic-bezier(.36,.07,.19,.97) both;
 }
 
+/* Rise + fade animation for a correctly-guessed group. The tile briefly
+   flashes the group colour, lifts a bit, then fades out. The duration
+   matches the 750 ms timer in PuzzleView's groupFound handler. */
+@keyframes riseAndFade {
+  0%   { transform: translateY(0);     opacity: 1; }
+  18%  { transform: translateY(0);     opacity: 1; }
+  55%  { transform: translateY(-10px); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+
+.tileFadeLevel0,
+.tileFadeLevel1,
+.tileFadeLevel2,
+.tileFadeLevel3 {
+  animation: riseAndFade 700ms ease-out forwards;
+  color: #1a1a1a;
+}
+.tileFadeLevel0 { background: #f9df6d; }
+.tileFadeLevel1 { background: #a0c35a; }
+.tileFadeLevel2 { background: #b0c4ef; }
+.tileFadeLevel3 { background: #ba81c5; }
+
 .controls {
   display: flex;
   flex-direction: column;

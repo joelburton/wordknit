@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BoardState, ChatMessage, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
+import type { BoardState, BoardStatus, ChatMessage, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
 import { getBoardState, HttpError, logout } from "../api";
 import { identityForUser } from "../chatIdentity";
 import { useAutoFitFont } from "../useAutoFitFont";
@@ -7,6 +7,7 @@ import { useBoardSocket } from "../useBoardSocket";
 import { ChatPanel } from "./ChatPanel";
 import { ScratchpadPanel } from "./ScratchpadPanel";
 import { ShareDialog } from "./ShareDialog";
+import { SolvedDialog } from "./SolvedDialog";
 import styles from "./PuzzleView.module.css";
 
 type Props = {
@@ -26,9 +27,15 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   const [displayOrder, setDisplayOrder] = useState<string[] | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [shakeTiles, setShakeTiles] = useState<string[] | null>(null);
+  /** Tiles whose group was just guessed correctly. They stay in the
+   *  grid for a beat (with the rise-and-fade animation) before the
+   *  band slides in. Keyed by tile so render can look up the level
+   *  to pick a colour. */
+  const [animatingTiles, setAnimatingTiles] = useState<Map<string, number>>(() => new Map());
   const [shareOpen, setShareOpen] = useState(false);
   /** Transient banner ("you already tried that"). Auto-clears. */
   const [transient, setTransient] = useState<string | null>(null);
+  const [endDialogOpen, setEndDialogOpen] = useState(false);
   /** Per-peer selections, keyed by color (the most stable
    *  per-presence identifier — name can change but color is per
    *  browser). Pure UI state; not persisted; cleared on peer-left. */
@@ -57,6 +64,25 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     const t = setTimeout(() => setTransient(null), 2500);
     return () => clearTimeout(t);
   }, [transient]);
+
+  // Open the end-of-game dialog on the *transition* from in_progress
+  // → solved/lost — not on initial load of an already-finished board.
+  // Reloading a solved board shows just the bands; the user can still
+  // see the result, but we don't slap them with a modal every time.
+  const prevStatusRef = useRef<BoardStatus | null>(null);
+  useEffect(() => {
+    const cur = state?.snapshot.status;
+    if (!cur) return;
+    const prev = prevStatusRef.current;
+    if (prev === "in_progress" && cur !== "in_progress") {
+      // Wait for the tile rise-and-fade to finish before showing the
+      // dialog, so the animation has the stage.
+      const t = setTimeout(() => setEndDialogOpen(true), 850);
+      prevStatusRef.current = cur;
+      return () => clearTimeout(t);
+    }
+    prevStatusRef.current = cur;
+  }, [state?.snapshot.status]);
 
   // Keyboard shortcuts:
   //   /       open chat (unless typing in a field)
@@ -197,6 +223,22 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
         }
         return next;
       });
+      // Hold the tiles in the grid for the animation, then drop them.
+      // The band is hidden for the same window so it doesn't pop in
+      // before the tiles finish leaving.
+      setAnimatingTiles((prev) => {
+        const next = new Map(prev);
+        for (const t of msg.members) next.set(t, msg.level);
+        return next;
+      });
+      setTimeout(() => {
+        setAnimatingTiles((prev) => {
+          if (msg.members.every((t) => !prev.has(t))) return prev;
+          const next = new Map(prev);
+          for (const t of msg.members) next.delete(t);
+          return next;
+        });
+      }, 750);
     } else if (msg.type === "duplicateGuess") {
       // Server rejected the guess as a repeat; keep selection intact
       // and flash a short banner.
@@ -234,8 +276,16 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
 
   const { snapshot } = state;
   const foundMembers = new Set(snapshot.foundGroups.flatMap((g) => g.members));
-  const remainingTiles = displayOrder.filter((t) => !foundMembers.has(t));
-  const sortedFound = snapshot.foundGroups.slice().sort((a, b) => a.level - b.level);
+  // While a group's tiles are mid-animation we keep them in the grid
+  // and hide the band; once the timer fires they leave and the band
+  // takes their place.
+  const remainingTiles = displayOrder.filter(
+    (t) => !foundMembers.has(t) || animatingTiles.has(t),
+  );
+  const sortedFound = snapshot.foundGroups
+    .filter((g) => !g.members.every((m) => animatingTiles.has(m)))
+    .slice()
+    .sort((a, b) => a.level - b.level);
   const finished = snapshot.status !== "in_progress";
   /** color → tile reverse map so each TileButton can render pips. */
   const peerColorsByTile = new Map<string, Array<{ color: string; name: string }>>();
@@ -340,7 +390,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
         ))}
       </section>
 
-      {!finished && remainingTiles.length > 0 && (
+      {remainingTiles.length > 0 && (
         <section className={styles.grid}>
           {remainingTiles.map((tile) => (
             <TileButton
@@ -350,6 +400,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
               peers={peerColorsByTile.get(tile) ?? []}
               shake={shakeKey > 0 && shakeTiles?.includes(tile) === true}
               shakeKey={shakeKey}
+              fadingLevel={animatingTiles.get(tile) ?? null}
               onClick={() => toggle(tile)}
             />
           ))}
@@ -406,6 +457,16 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
         myIdentity={identity}
         onSend={send}
       />
+
+      {endDialogOpen && finished && (
+        <SolvedDialog
+          status={snapshot.status}
+          foundGroups={snapshot.foundGroups}
+          mistakes={snapshot.mistakes}
+          date={state.meta.date}
+          onClose={() => setEndDialogOpen(false)}
+        />
+      )}
     </main>
   );
 }
@@ -425,6 +486,7 @@ function TileButton({
   peers,
   shake,
   shakeKey,
+  fadingLevel,
   onClick,
 }: {
   tile: string;
@@ -432,6 +494,7 @@ function TileButton({
   peers: Array<{ color: string; name: string }>;
   shake: boolean;
   shakeKey: number;
+  fadingLevel: number | null;
   onClick: () => void;
 }) {
   const textRef = useAutoFitFont<HTMLSpanElement>(tile);
@@ -443,14 +506,17 @@ function TileButton({
           .map((p, i) => `inset 0 0 0 ${3 + i * 3}px ${p.color}`)
           .join(", ")
       : undefined;
+  const fading = fadingLevel !== null;
+  const fadingClass = fading ? styles[`tileFadeLevel${fadingLevel}`] : "";
   return (
     <button
       type="button"
-      className={`${styles.tile} ${selected ? styles.tileSelected : ""} ${shake ? styles.tileShake : ""}`}
+      className={`${styles.tile} ${selected ? styles.tileSelected : ""} ${shake ? styles.tileShake : ""} ${fadingClass ?? ""}`}
       key={`${tile}-${shake ? shakeKey : 0}`}
-      style={frame ? { boxShadow: frame } : undefined}
+      style={frame && !fading ? { boxShadow: frame } : undefined}
       title={peers.length > 0 ? peers.map((p) => p.name).join(", ") : undefined}
       onClick={onClick}
+      disabled={fading}
     >
       <span ref={textRef} className={styles.tileText}>
         {tile}
