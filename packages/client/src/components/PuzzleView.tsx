@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardState, ChatMessage, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
 import { getBoardState, HttpError, logout } from "../api";
 import { identityForUser } from "../chatIdentity";
+import { useAutoFitFont } from "../useAutoFitFont";
 import { useBoardSocket } from "../useBoardSocket";
 import { ChatPanel } from "./ChatPanel";
 import { ScratchpadPanel } from "./ScratchpadPanel";
@@ -359,26 +360,27 @@ function TileButton({
   shakeKey: number;
   onClick: () => void;
 }) {
+  const textRef = useAutoFitFont<HTMLSpanElement>(tile);
+  // Stack one inset box-shadow per peer so multiple co-selectors
+  // produce concentric coloured frames. Each ring is 3px wide.
+  const frame =
+    peers.length > 0
+      ? peers
+          .map((p, i) => `inset 0 0 0 ${3 + i * 3}px ${p.color}`)
+          .join(", ")
+      : undefined;
   return (
     <button
       type="button"
       className={`${styles.tile} ${selected ? styles.tileSelected : ""} ${shake ? styles.tileShake : ""}`}
       key={`${tile}-${shake ? shakeKey : 0}`}
+      style={frame ? { boxShadow: frame } : undefined}
+      title={peers.length > 0 ? peers.map((p) => p.name).join(", ") : undefined}
       onClick={onClick}
     >
-      {tile}
-      {peers.length > 0 && (
-        <span className={styles.peerPips}>
-          {peers.map((p) => (
-            <span
-              key={p.color}
-              className={styles.peerPip}
-              style={{ background: p.color }}
-              title={p.name}
-            />
-          ))}
-        </span>
-      )}
+      <span ref={textRef} className={styles.tileText}>
+        {tile}
+      </span>
     </button>
   );
 }

@@ -114,24 +114,23 @@
   cursor: pointer;
   transition: background 80ms, transform 80ms;
   min-height: 4.5rem;
-  word-break: break-word;
+  /* Words must not break — useAutoFitFont shrinks the inner span
+     until the longest word fits. Multi-word tiles still wrap at
+     spaces because the inner span is allowed to line-break normally. */
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   line-height: 1.05;
 }
 
-.peerPips {
-  position: absolute;
-  bottom: 0.25rem;
-  right: 0.3rem;
-  display: flex;
-  gap: 2px;
-}
-.peerPip {
+.tileText {
   display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  border: 1px solid white;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .tile:hover {
   background: #e3e3d8;
