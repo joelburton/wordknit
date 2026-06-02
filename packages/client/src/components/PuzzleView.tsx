@@ -27,6 +27,8 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   const [shakeKey, setShakeKey] = useState(0);
   const [shakeTiles, setShakeTiles] = useState<string[] | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  /** Transient banner ("you already tried that"). Auto-clears. */
+  const [transient, setTransient] = useState<string | null>(null);
   /** Per-peer selections, keyed by color (the most stable
    *  per-presence identifier — name can change but color is per
    *  browser). Pure UI state; not persisted; cleared on peer-left. */
@@ -49,6 +51,12 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     chatOpenRef.current = chatOpen;
     if (chatOpen) setChatUnread(0);
   }, [chatOpen]);
+  // Auto-clear the transient banner after a short delay.
+  useEffect(() => {
+    if (!transient) return;
+    const t = setTimeout(() => setTransient(null), 2500);
+    return () => clearTimeout(t);
+  }, [transient]);
   const identity = useMemo(() => identityForUser(user), [user]);
 
   useEffect(() => {
@@ -128,17 +136,33 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           return prev;
       }
     });
-    // After a guess resolves, everyone's contribution is committed —
-    // wipe the shared selection state (local + peers) so the next
-    // guess starts from a clean slate on every client.
     if (msg.type === "wrongGuess") {
+      // Shake the guessed tiles but keep the selection intact — players
+      // usually want to swap one tile and try again, not rebuild from
+      // scratch.
       setShakeTiles(msg.tiles);
       setShakeKey((k) => k + 1);
-      setSelection([]);
-      setPeers(new Map());
     } else if (msg.type === "groupFound") {
-      setSelection([]);
-      setPeers(new Map());
+      // Those four tiles are about to disappear; prune them from both
+      // local selection and every peer's selection so what's left
+      // stays consistent. (For a normal submit the whole union was the
+      // group, so this leaves both empty.)
+      const foundSet = new Set(msg.members);
+      setSelection((prev) => prev.filter((t) => !foundSet.has(t)));
+      setPeers((prev) => {
+        const next = new Map(prev);
+        for (const [color, peer] of next) {
+          const filtered = peer.tiles.filter((t) => !foundSet.has(t));
+          if (filtered.length !== peer.tiles.length) {
+            next.set(color, { ...peer, tiles: filtered });
+          }
+        }
+        return next;
+      });
+    } else if (msg.type === "duplicateGuess") {
+      // Server rejected the guess as a repeat; keep selection intact
+      // and flash a short banner.
+      setTransient("you already tried that");
     } else if (msg.type === "peerSelection") {
       setPeers((prev) => {
         const next = new Map(prev);
@@ -293,6 +317,8 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           ))}
         </section>
       )}
+
+      {transient && <div className={styles.transient}>{transient}</div>}
 
       {!finished && (
         <div className={styles.controls}>

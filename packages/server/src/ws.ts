@@ -215,6 +215,13 @@ function handleMessage(
       const tiles = cleanSelection(msg.tiles, entry);
       if (tiles.length !== 4) return;
       if (entry.row.snapshot.status !== "in_progress") return;
+      // If the same tile set has been guessed before (and wasn't right —
+      // a correct guess removes the tiles so re-selection is impossible
+      // anyway), tell the players and don't count it against them.
+      if (entry.row.snapshot.guesses.some((g) => sameTileSet(g.tiles, tiles))) {
+        broadcast(entry, { type: "duplicateGuess", tiles });
+        return;
+      }
       const result = evaluateGuess(tiles, entry.row.groups);
       const ts = Date.now();
       if (result.kind === "correct") {
@@ -320,6 +327,12 @@ function scratchpadStateFor(boardId: string, text: string): ServerMessage {
     text,
     lockedBy: lock ? { name: lock.identity.name, color: lock.identity.color } : null,
   };
+}
+
+function sameTileSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const s = new Set(a);
+  return b.every((t) => s.has(t));
 }
 
 function cleanSelection(tiles: unknown[], entry: StoredBoard): string[] {

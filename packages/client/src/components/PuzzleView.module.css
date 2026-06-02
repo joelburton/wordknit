@@ -219,6 +219,17 @@
   font-weight: 600;
 }
 
+.transient {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
 .err {
   color: #b91c1c;
   text-align: center;

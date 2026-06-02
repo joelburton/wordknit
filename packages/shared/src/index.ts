@@ -89,6 +89,7 @@ export type ServerMessage =
       version: number;
       mistakes: number;
     }
+  | { type: "duplicateGuess"; tiles: string[] }
   | { type: "puzzleSolved" }
   | { type: "puzzleLost"; revealedGroups: FoundGroup[] }
   | { type: "chatMessage"; message: ChatMessage }

@@ -196,8 +196,16 @@ describe("ws /ws/boards/:id", () => {
     const a = open(h.port, h.boardId);
     await a.next(0);
     send(a.ws, { type: "hello", name: "x", color: "#aa0000" });
-    for (let i = 0; i < 4; i++) {
-      send(a.ws, { type: "submitGuess", tiles: ["HAIL", "BUCKS", "OPTION", "KAYAK"] });
+    // Vary each guess — duplicate tile-sets are now caught and don't
+    // count as mistakes (see the duplicateGuess test below).
+    const guesses = [
+      ["HAIL", "BUCKS", "OPTION", "KAYAK"],
+      ["RAIN", "HEAT", "RETURN", "LEVEL"],
+      ["SLEET", "JAZZ", "SHIFT", "MOM"],
+      ["SNOW", "NETS", "TAB", "RACECAR"],
+    ];
+    for (const g of guesses) {
+      send(a.ws, { type: "submitGuess", tiles: g });
       await delay(15);
     }
     const wrong = a.messages.filter((m) => m.type === "wrongGuess");
@@ -207,6 +215,26 @@ describe("ws /ws/boards/:id", () => {
     if (lost && lost.type === "puzzleLost") {
       expect(lost.revealedGroups).toHaveLength(4);
     }
+    a.ws.close();
+    await waitClose(a.ws);
+  });
+
+  it("treats a repeated guess as a no-op duplicate (mistakes not bumped)", async () => {
+    const a = open(h.port, h.boardId);
+    await a.next(0);
+    send(a.ws, { type: "hello", name: "x", color: "#aa0000" });
+    send(a.ws, { type: "submitGuess", tiles: ["HAIL", "BUCKS", "OPTION", "KAYAK"] });
+    await delay(20);
+    const firstMistakes = (a.messages.find((m) => m.type === "wrongGuess") as
+      | { type: "wrongGuess"; mistakes: number }
+      | undefined)?.mistakes;
+    expect(firstMistakes).toBe(1);
+    // Submit the same tiles again (different order).
+    send(a.ws, { type: "submitGuess", tiles: ["KAYAK", "OPTION", "HAIL", "BUCKS"] });
+    await delay(20);
+    expect(a.messages.filter((m) => m.type === "wrongGuess")).toHaveLength(1);
+    const dup = a.messages.find((m) => m.type === "duplicateGuess");
+    expect(dup).toBeDefined();
     a.ws.close();
     await waitClose(a.ws);
   });
@@ -231,8 +259,16 @@ describe("ws /ws/boards/:id", () => {
     const a = open(h.port, h.boardId);
     await a.next(0);
     send(a.ws, { type: "hello", name: "x", color: "#aa0000" });
-    for (let i = 0; i < 4; i++) {
-      send(a.ws, { type: "submitGuess", tiles: ["HAIL", "BUCKS", "OPTION", "KAYAK"] });
+    // Each guess must be a distinct tile-set or it'll be caught by
+    // the duplicate check and not count as a mistake.
+    const losingGuesses = [
+      ["HAIL", "BUCKS", "OPTION", "KAYAK"],
+      ["RAIN", "HEAT", "RETURN", "LEVEL"],
+      ["SLEET", "JAZZ", "SHIFT", "MOM"],
+      ["SNOW", "NETS", "TAB", "RACECAR"],
+    ];
+    for (const g of losingGuesses) {
+      send(a.ws, { type: "submitGuess", tiles: g });
       await delay(15);
     }
     const baseline = a.messages.length;
