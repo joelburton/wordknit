@@ -1,0 +1,48 @@
+[
+  {
+    "id": 9001,
+    "date": "2026-06-01",
+    "answers": [
+      {
+        "level": 0,
+        "group": "TYPES OF STORMS",
+        "members": [
+          "HAIL",
+          "BLIZZARD",
+          "TROPICAL DEPRESSION",
+          "THUNDERHEAD"
+        ]
+      },
+      {
+        "level": 1,
+        "group": "PASTA",
+        "members": [
+          "PENNE",
+          "ANGEL HAIR",
+          "MANICOTTI",
+          "ZITI"
+        ]
+      },
+      {
+        "level": 2,
+        "group": "WORLD ___",
+        "members": [
+          "PEACE",
+          "CUP",
+          "RECORD",
+          "HEAVYWEIGHT TITLE"
+        ]
+      },
+      {
+        "level": 3,
+        "group": "WORDS FOLLOWING \"SUPER\"",
+        "members": [
+          "NATURAL",
+          "STAR",
+          "MARKET",
+          "NOVA"
+        ]
+      }
+    ]
+  }
+]

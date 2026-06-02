@@ -128,27 +128,17 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           return prev;
       }
     });
-    // Tile-shake feedback on a wrong/oneAway guess.
+    // After a guess resolves, everyone's contribution is committed —
+    // wipe the shared selection state (local + peers) so the next
+    // guess starts from a clean slate on every client.
     if (msg.type === "wrongGuess") {
       setShakeTiles(msg.tiles);
       setShakeKey((k) => k + 1);
       setSelection([]);
+      setPeers(new Map());
     } else if (msg.type === "groupFound") {
       setSelection([]);
-      // Found tiles are about to disappear from the grid; drop them
-      // from every peer's selection too so we don't paint pips on
-      // tiles that no longer exist.
-      setPeers((prev) => {
-        const next = new Map(prev);
-        const found = new Set(msg.members);
-        for (const [color, peer] of next) {
-          const filtered = peer.tiles.filter((t) => !found.has(t));
-          if (filtered.length !== peer.tiles.length) {
-            next.set(color, { ...peer, tiles: filtered });
-          }
-        }
-        return next;
-      });
+      setPeers(new Map());
     } else if (msg.type === "peerSelection") {
       setPeers((prev) => {
         const next = new Map(prev);
@@ -194,6 +184,26 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
       peerColorsByTile.set(t, list);
     }
   }
+  /** A guess is the union of *every* connected player's contribution.
+   *  Submit is enabled iff the union has exactly 4 distinct tiles, so
+   *  two players can each pick two and either of them can commit. */
+  const submittableTiles: string[] = [];
+  const seen = new Set<string>();
+  for (const t of selection) {
+    if (!seen.has(t)) {
+      seen.add(t);
+      submittableTiles.push(t);
+    }
+  }
+  for (const peer of peers.values()) {
+    for (const t of peer.tiles) {
+      if (!seen.has(t)) {
+        seen.add(t);
+        submittableTiles.push(t);
+      }
+    }
+  }
+  const canSubmit = !finished && submittableTiles.length === 4;
 
   function toggle(tile: string) {
     if (finished) return;
@@ -223,8 +233,8 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   }
 
   function submit() {
-    if (selection.length !== 4) return;
-    send({ type: "submitGuess", tiles: selection });
+    if (submittableTiles.length !== 4) return;
+    send({ type: "submitGuess", tiles: submittableTiles });
   }
 
   return (
@@ -300,7 +310,7 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
             <button onClick={deselectAll} disabled={selection.length === 0}>
               Deselect all
             </button>
-            <button onClick={submit} disabled={selection.length !== 4} className={styles.submit}>
+            <button onClick={submit} disabled={!canSubmit} className={styles.submit}>
               Submit
             </button>
           </div>
