@@ -239,6 +239,25 @@
   padding: 0.75rem 1rem;
   text-align: center;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.bannerPlayNext {
+  background: #1f2937;
+  color: white;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  padding: 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.bannerPlayNext:hover {
+  background: #111827;
 }
 
 .transient {

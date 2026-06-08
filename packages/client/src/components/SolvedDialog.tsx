@@ -8,6 +8,8 @@ type Props = {
   foundGroups: FoundGroup[];
   mistakes: number;
   date: string | null;
+  nextDate: string | null;
+  onPlayNext: () => void;
   onClose: () => void;
 };
 
@@ -16,7 +18,7 @@ const LEVEL_BG = ["#f9df6d", "#a0c35a", "#b0c4ef", "#ba81c5"];
 /** End-of-game celebration / commiseration. Renders the four groups
  *  in difficulty order with their members, mistakes used, and a
  *  "play another" affordance back to the home calendar. */
-export function SolvedDialog({ status, foundGroups, mistakes, date, onClose }: Props) {
+export function SolvedDialog({ status, foundGroups, mistakes, date, nextDate, onPlayNext, onClose }: Props) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -76,9 +78,14 @@ export function SolvedDialog({ status, foundGroups, mistakes, date, onClose }: P
           <button className={styles.secondary} onClick={onClose}>
             Close
           </button>
-          <button className={styles.primary} onClick={() => navigate("/")}>
+          <button className={styles.secondary} onClick={() => navigate("/")}>
             Play another
           </button>
+          {nextDate && (
+            <button className={styles.primary} onClick={onPlayNext}>
+              Play next
+            </button>
+          )}
         </div>
       </div>
     </div>

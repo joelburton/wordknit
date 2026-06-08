@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BoardState, BoardStatus, ChatMessage, FoundGroup, GuessRecord, PublicUser, Snapshot } from "@connections/shared";
-import { getBoardState, HttpError, logout } from "../api";
+import { createBoardFromDate, getBoardState, getCalendar, HttpError, listPuzzles, logout } from "../api";
 import { identityForUser } from "../chatIdentity";
+import { navigate } from "../routing";
 import { useAutoFitFont } from "../useAutoFitFont";
 import { useBoardSocket } from "../useBoardSocket";
 import { ChatPanel } from "./ChatPanel";
@@ -51,6 +52,9 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
   const [scratchpad, setScratchpad] = useState<{ text: string; lockedBy: { name: string; color: string } | null }>(
     () => ({ text: "", lockedBy: null }),
   );
+  /** Chronologically next puzzle date the user hasn't solved or lost.
+   *  Null while loading, or if there is no later unfinished puzzle. */
+  const [nextDate, setNextDate] = useState<string | null>(null);
   // The onMessage callback closes over the initial value of chatOpen
   // (it's memoised with [] so it doesn't get re-created every send).
   // The ref lets it see the *current* open state to decide whether
@@ -125,6 +129,47 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [chatOpen, scratchpadOpen, shareOpen, hintOpen]);
   const identity = useMemo(() => identityForUser(user), [user]);
+
+  // Find the next chronologically-later puzzle that the user has
+  // neither solved nor lost. Anon users have no calendar statuses, so
+  // we just pick the next-later puzzle date. Used by "Play next".
+  const currentDate = state?.meta.date ?? null;
+  useEffect(() => {
+    if (!currentDate) return;
+    let cancelled = false;
+    const calendarP = user
+      ? getCalendar().catch(() => [])
+      : Promise.resolve([] as Awaited<ReturnType<typeof getCalendar>>);
+    Promise.all([listPuzzles(), calendarP])
+      .then(([puzzles, entries]) => {
+        if (cancelled) return;
+        const finishedDates = new Set(
+          entries.filter((e) => e.status === "solved" || e.status === "lost").map((e) => e.date),
+        );
+        const next = puzzles
+          .map((p) => p.date)
+          .filter((d) => d > currentDate && !finishedDates.has(d))
+          .sort()[0];
+        setNextDate(next ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setNextDate(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentDate, user]);
+
+  async function playNext() {
+    if (!nextDate) return;
+    try {
+      const { boardId: nextId } = await createBoardFromDate(nextDate);
+      navigate(`/b/${nextId}`);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error(e);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -440,7 +485,14 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
 
       {finished && (
         <div className={styles.banner} role="status">
-          {snapshot.status === "solved" ? "You solved it!" : "Out of mistakes. The answers are above."}
+          <span>
+            {snapshot.status === "solved" ? "You solved it!" : "Out of mistakes. The answers are above."}
+          </span>
+          {nextDate && (
+            <button className={styles.bannerPlayNext} onClick={playNext}>
+              Play next →
+            </button>
+          )}
         </div>
       )}
 
@@ -470,6 +522,8 @@ export function PuzzleView({ boardId, user, onLogout }: Props) {
           foundGroups={snapshot.foundGroups}
           mistakes={snapshot.mistakes}
           date={state.meta.date}
+          nextDate={nextDate}
+          onPlayNext={playNext}
           onClose={() => setEndDialogOpen(false)}
         />
       )}
